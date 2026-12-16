@@ -47,7 +47,7 @@ pyinstaller --noconfirm --clean build.spec   # dist\HydrogelStudio_1F.exe → v3
 
 핀: STEP 60, DIR 61, ENABLE 56 (RAMPS Y축), 800 steps/mm, 최대 5000 steps/s, 가속도 2000 steps/s².
 
-로드셀 인디케이터는 `xxx.x` 형식으로 g 값을 보내며 압축 시 음수다. 프로그램은 부호를 반전해 압축력을 양수 N으로 표시·저장한다.
+로드셀 인디케이터는 `xxx.x` 형식으로 g 값을 보낸다. 프로그램은 입력 부호를 유지해 N으로 환산하며, 음수는 음수로, 양수는 양수로 표시·저장한다. 0점을 설정하면 해당 하중을 기준으로 보정한다.
 
 ## 시험 흐름
 
@@ -77,7 +77,7 @@ pyinstaller --noconfirm --clean build.spec   # dist\HydrogelStudio_1F.exe → v3
 
 ## v2 대비 변경점
 
-- 인디케이터 파서가 단위 문자 없는 `xxx.x` 형식을 읽지 못하던 문제 수정. 압축력 부호 반전 적용.
+- 인디케이터 파서가 단위 문자 없는 `xxx.x` 형식을 읽지 못하던 문제 수정. 로드셀 입력 부호를 반전하지 않고 유지한다.
 - Poroelasticity 모드가 모터 정지와 함께 끝나던 문제 수정.
 - 정지 시 모터 전원이 꺼지던 동작 분리: `STOP`은 위치 유지, `MOFF`만 전원 차단.
 - Arduino `DONE` 신호로 이동 완료 판정. 신호를 놓치면 시간 기준으로 보조 판정.
