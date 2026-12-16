@@ -1,5 +1,11 @@
 # 작업 이력 및 구현 현황
 
+### 2026-12-17 · v3.4.3 업데이트 인증서를 Windows가 새로 받도록 보강 (공통)
+
+- 1층과 같은 `updater.py`. 인증서 오류 시 1) truststore로 Windows에 직접 검증을 맡겨 없는 루트를 Windows Update에서 받게 하고, 2) 그래도 실패하면 exe에 넣어 둔 certifi 목록을 쓴다. 자세한 내용은 1층 `history.md`에 적었다. `requirements.txt`에 truststore를 추가했다. 측정·제어 기능과 펌웨어는 변경하지 않았다.
+- 검증: 자동 테스트 83개 통과. 새 exe의 앱 모듈 11개가 소스와 같고, truststore·certifi가 설치본과 같다. `--demo`로 실행해 창 제목 `v3.4.3`과 정상 종료(종료 코드 0)를 확인했다. 4층 PC에서의 업데이트와 실제 장비 연결·구동·실측은 수행하지 않았다.
+- 배포: 사용자 승인 후 태그 `v3.4.3`으로 배포했다.
+
 ### 2026-12-16 · v3.4.2 업데이트 인증서 오류 수정 (공통)
 
 - 1층 현장 PC에서 업데이트 확인이 `certificate has expired`로 실패했다. Windows 인증서 저장소가 오래되어 GitHub의 현재 루트(USERTrust ECC)가 없고 만료된 AddTrust 교차 인증서만 남은 경우다. 4층 `updater.py`도 같은 코드라 같은 문제가 생길 수 있다. 자세한 원인과 재현은 1층 `history.md`에 적었다.

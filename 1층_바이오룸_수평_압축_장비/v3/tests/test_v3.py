@@ -98,21 +98,34 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), b"x" * 5000)
 
     @staticmethod
-    def cert_error(message="certificate has expired"):
+    def cert_error(message="certificate has expired", verify_message=True):
         err = ssl.SSLCertVerificationError(1, message)
-        err.verify_message = message
+        if verify_message:
+            err.verify_message = message
         return urllib.error.URLError(err)
 
-    def test_cert_failure_retries_with_certifi(self):
-        """오래된 Windows 저장소로 인증서 검증이 실패하면 certifi 목록으로 한 번 더 연결한다."""
+    def test_cert_failure_asks_windows_to_verify(self):
+        """오래된 Windows 저장소로 검증이 실패하면 Windows에 직접 검증을 맡긴다(없는 루트는 Windows가 받아 온다)."""
+        import truststore
         ok = self.response(b"x" * 10, 10)
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch("hydrogel_app.updater.urllib.request.urlopen", side_effect=[self.cert_error(), ok]) as urlopen:
             updater.download("https://example.invalid/a.exe", Path(tmp) / "new.exe")
         self.assertEqual(len(urlopen.call_args_list), 2)
         self.assertNotIn("context", urlopen.call_args_list[0].kwargs)
-        ctx = urlopen.call_args_list[1].kwargs["context"]
-        self.assertTrue(ctx.get_ca_certs() or ctx.cert_store_stats()["x509_ca"])
+        self.assertIsInstance(urlopen.call_args_list[1].kwargs["context"], truststore.SSLContext)
+
+    def test_windows_failure_falls_back_to_bundled_certifi(self):
+        import truststore
+        ok = self.response(b"x" * 10, 10)
+        with mock.patch("hydrogel_app.updater.urllib.request.urlopen",
+                        side_effect=[self.cert_error(), self.cert_error(verify_message=False), ok]) as urlopen:
+            with tempfile.TemporaryDirectory() as tmp:
+                updater.download("https://example.invalid/a.exe", Path(tmp) / "new.exe")
+        self.assertEqual(urlopen.call_count, 3)
+        ctx = urlopen.call_args_list[2].kwargs["context"]
+        self.assertNotIsInstance(ctx, truststore.SSLContext)
+        self.assertGreater(ctx.cert_store_stats()["x509_ca"], 100)          # certifi 목록이 들어 있다
 
     def test_non_cert_failure_is_not_retried(self):
         err = urllib.error.URLError(OSError("network down"))
@@ -120,9 +133,14 @@ class UpdaterTests(unittest.TestCase):
             with self.assertRaises(urllib.error.URLError):
                 updater.fetch_latest()
         self.assertEqual(urlopen.call_count, 1)
+        with mock.patch("hydrogel_app.updater.urllib.request.urlopen", side_effect=[self.cert_error(), err]) as urlopen:
+            with self.assertRaises(urllib.error.URLError):
+                updater.fetch_latest()
+        self.assertEqual(urlopen.call_count, 2)                            # 대체 연결 중 네트워크 오류는 그대로 알린다
 
-    def test_cert_failure_with_certifi_too_mentions_clock(self):
-        with mock.patch("hydrogel_app.updater.urllib.request.urlopen", side_effect=[self.cert_error(), self.cert_error()]):
+    def test_cert_failure_everywhere_mentions_clock(self):
+        errors = [self.cert_error(), self.cert_error(), self.cert_error(verify_message=False)]
+        with mock.patch("hydrogel_app.updater.urllib.request.urlopen", side_effect=errors):
             with self.assertRaises(OSError) as ctx:
                 updater.fetch_latest()
         self.assertIn("certificate has expired", str(ctx.exception))

@@ -2,3 +2,4 @@ matplotlib==3.10.9
 pyserial>=3.5,<4
 pyinstaller>=6.20,<7
 certifi>=2024.2.2
+truststore>=0.10,<1
