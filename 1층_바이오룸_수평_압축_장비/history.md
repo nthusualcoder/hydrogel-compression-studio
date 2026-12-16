@@ -1,5 +1,19 @@
 # 작업 이력 및 구현 현황
 
+### 2026-12-16 · v3.4.2 업데이트 인증서 오류 수정
+
+- 문제(사용자 보고, 현장 PC 화면 사진): 업데이트 확인 시 `버전 확인 실패: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1007)>`.
+- 원인: 2026-12-16 확인 시 GitHub는 `Sectigo Public Server Authentication CA DV E36` ← `Sectigo Public Server Authentication Root E46`(USERTrust ECC 교차 서명) 체인을 보낸다. GitHub 인증서 자체는 유효하다(`api.github.com` 2027-01-25까지). exe 안의 Python(OpenSSL 1.1.1t)은 Windows 인증서 저장소(ROOT·CA)를 그대로 읽는다. 그런데 Windows는 루트 인증서를 필요할 때만 받아 두므로, 오래된 PC에는 유효한 `USERTrust ECC Certification Authority` 루트(2038년까지) 없이 2020-05-30에 만료된 AddTrust 교차 인증서만 남아 있을 수 있다. 그러면 검증이 만료 인증서로 이어져 실패한다. 이 PC의 CA 저장소에도 같은 만료 인증서가 있지만 유효한 루트가 함께 있어 문제가 없었다.
+- 재현: 이 PC의 저장소에서 유효한 USERTrust ECC 루트만 뺀 컨텍스트로 GitHub API에 접속하면 사진과 같은 오류가 난다. certifi 인증서 목록으로는 접속에 성공한다.
+- 수정: `updater.py`에 `_open()`을 추가했다. 먼저 기존처럼 Windows 저장소로 연결하고, 인증서 검증 오류일 때만 exe에 포함한 certifi 인증서 목록으로 한 번 더 연결한다. 둘 다 인증서 오류면 "PC의 날짜·시간이 맞는지 확인하세요" 안내를 붙인다. 버전 확인과 exe 다운로드(리디렉션 포함)에 모두 적용된다. `requirements.txt`에 certifi를 추가했다. 4층 `updater.py`와 같은 파일이다.
+- 바꾸지 않은 것: 측정·제어, 직렬 명령, CSV, 펌웨어, exe 교체 절차.
+- 검증: 자동 테스트 61개 통과. 새 테스트는 3개다(인증서 오류 시 certifi로 재시도, 다른 네트워크 오류는 재시도하지 않음, 둘 다 실패하면 날짜·시간 안내). 옛 `updater.py`로 돌리면 새 테스트 2개가 실패한다. 유효 루트를 뺀 저장소를 기본 HTTPS 컨텍스트로 걸고 실제 GitHub에 실행했다. 옛 코드는 사진과 같은 오류가 났고, 새 코드는 v3.4.1 확인과 `HydrogelStudio_1F.exe` 다운로드(원본과 SHA-256 같음)에 성공했다.
+- 검증(exe): 버전 3.4.2. 앱 모듈 10개가 소스와 같다. certifi 모듈과 `cacert.pem`(설치본과 같고 USERTrust ECC·ISRG Root X1 포함)이 들어 있다. `--demo`로 실행해 창 제목 `v3.4.2`와 정상 종료(종료 코드 0)를 확인했다.
+- 미검증: 현장 PC에서 새 exe로 업데이트 확인을 직접 해 보지 않았다. 이 PC의 저장소는 정상이라 exe 안에서 certifi 재시도 경로가 도는 것은 확인하지 못했다(같은 코드를 Python으로 실행해 확인). 현장 PC의 날짜·시간은 확인하지 못했다.
+- 알려진 제한: 이미 설치된 v3.4.1 이하는 업데이트 버튼이 같은 오류로 실패한다. 현장 PC에서는 브라우저로 한 번 직접 내려받아야 한다.
+- 배포: 사용자 승인 후 태그 `v3.4.2`로 배포했다. 4층도 같은 `updater.py` 수정을 받았다.
+- 현장 보고(원인 미확인, 코드 변경 없음): 보드 버튼을 실수로 누른 뒤(초록 LED 2번 깜빡임) 모터가 움직이지 않으며, USB와 모터 전원을 다시 연결해도 같다. 펌웨어는 부팅 시 드라이버를 켜고 `READY`를 보내므로 리셋만으로는 계속되는 고장이 생기지 않는다. 포트 번호 변경, 드라이버·전원·배선, D3 비상정지 입력을 점검하도록 안내했다. 앱은 `READY`·`STOPPED` 응답을 표시하지 않아 화면만으로는 보드 응답 여부를 알 수 없다.
+
 ### 2026-12-16 · v3.4.1 로드셀 입력 부호 유지
 
 - 사용자 보고: 로드셀에 입력된 하중의 부호가 반대로 표시된다. 원인은 `app.py`가 인디케이터 값을 `-grams_to_newton(...)`으로 반전하던 것이다(2026-09-03 v3 작성 시 "압축 시 음수" 가정으로 넣은 반전).

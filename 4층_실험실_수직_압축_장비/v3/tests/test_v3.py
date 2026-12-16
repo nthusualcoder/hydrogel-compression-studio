@@ -1,8 +1,10 @@
+import ssl
 import tempfile
 import time
 import tkinter as tk
 import types
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -93,6 +95,37 @@ class UpdaterTests(unittest.TestCase):
             with mock.patch("hydrogel_app.updater.urllib.request.urlopen", return_value=self.response(b"x" * 5000, 5000)):
                 self.assertEqual(updater.download("https://example.invalid/a.exe", dest), dest)
             self.assertEqual(dest.read_bytes(), b"x" * 5000)
+
+    @staticmethod
+    def cert_error(message="certificate has expired"):
+        err = ssl.SSLCertVerificationError(1, message)
+        err.verify_message = message
+        return urllib.error.URLError(err)
+
+    def test_cert_failure_retries_with_certifi(self):
+        """오래된 Windows 저장소로 인증서 검증이 실패하면 certifi 목록으로 한 번 더 연결한다."""
+        ok = self.response(b"x" * 10, 10)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("hydrogel_app.updater.urllib.request.urlopen", side_effect=[self.cert_error(), ok]) as urlopen:
+            updater.download("https://example.invalid/a.exe", Path(tmp) / "new.exe")
+        self.assertEqual(len(urlopen.call_args_list), 2)
+        self.assertNotIn("context", urlopen.call_args_list[0].kwargs)
+        ctx = urlopen.call_args_list[1].kwargs["context"]
+        self.assertTrue(ctx.get_ca_certs() or ctx.cert_store_stats()["x509_ca"])
+
+    def test_non_cert_failure_is_not_retried(self):
+        err = urllib.error.URLError(OSError("network down"))
+        with mock.patch("hydrogel_app.updater.urllib.request.urlopen", side_effect=err) as urlopen:
+            with self.assertRaises(urllib.error.URLError):
+                updater.fetch_latest()
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_cert_failure_with_certifi_too_mentions_clock(self):
+        with mock.patch("hydrogel_app.updater.urllib.request.urlopen", side_effect=[self.cert_error(), self.cert_error()]):
+            with self.assertRaises(OSError) as ctx:
+                updater.fetch_latest()
+        self.assertIn("certificate has expired", str(ctx.exception))
+        self.assertIn("날짜·시간", str(ctx.exception))
 
 
 class AppTests(unittest.TestCase):

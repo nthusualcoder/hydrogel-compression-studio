@@ -6,16 +6,39 @@
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
+
+import certifi
 
 GITHUB_REPO = "nthusualcoder/hydrogel-compression-studio"
 API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases"
 _UA = {"User-Agent": "HydrogelStudio-updater", "Accept": "application/vnd.github+json"}
+
+
+def _open(req, timeout):
+    """Windows 인증서 저장소로 먼저 연결하고, 인증서 검증에 실패하면 exe에 포함된 certifi 목록으로 다시 연결한다.
+
+    오래된 PC의 저장소에는 GitHub의 현재 루트(USERTrust ECC) 없이 2020년에 만료된 AddTrust 교차 인증서만 남아
+    'certificate has expired'로 실패할 수 있다(2026-12 1층 PC에서 발생).
+    """
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.URLError as exc:
+        if not isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise
+    try:
+        return urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise OSError(f"인증서 확인 실패({exc.reason.verify_message}). PC의 날짜·시간이 맞는지 확인하세요.") from exc
+        raise
 
 
 def parse_version(text: str):
@@ -31,7 +54,7 @@ def is_newer(remote: str, local: str) -> bool:
 def fetch_latest(timeout=10):
     """최신 릴리스 정보 {'tag','name','assets':[{name,url,size}],'notes','html_url'}를 돌려준다."""
     req = urllib.request.Request(API_LATEST, headers=_UA)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _open(req, timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return {
         "tag": data.get("tag_name", ""),
@@ -58,7 +81,7 @@ def download(url: str, dest: Path, progress_cb=None, timeout=30) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": _UA["User-Agent"]})
-    with urllib.request.urlopen(req, timeout=timeout) as resp, open(tmp, "wb") as fh:
+    with _open(req, timeout) as resp, open(tmp, "wb") as fh:
         total = int(resp.headers.get("Content-Length") or 0)
         got = 0
         while True:
